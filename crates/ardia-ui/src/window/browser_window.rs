@@ -15,7 +15,6 @@ use ardia_state::windows::{CommandBarPlacementState, CommandBarState, NewTabTarg
 use ardia_state::{
     Action, BrowserState, GroupId, Interest, NewTab, ProfileId, TabId, Topics, WindowId,
 };
-use ardia_theme::FieldSurface;
 use gpui::{
     AnyElement, App, Context, Entity, FocusHandle, Focusable, IntoElement, NativeView,
     ParentElement, Render, SharedString, Styled, Subscription, Task, Window, deferred, div,
@@ -42,7 +41,7 @@ use crate::popovers::context_menu::{context_menu_cached, forget_cached_menu};
 use crate::popovers::downloads::downloads;
 use crate::popovers::prompts::close_with_downloads;
 use crate::popovers::toast::toasts;
-use crate::primitives::text_input::{Edit, InputEvent, InputStyle, SubmitKind, TextInput};
+use crate::primitives::text_input::{Edit, InputEvent, SubmitKind, TextInput};
 use crate::primitives::theme_bridge::{traffic_light_origin, tucked_traffic_lights};
 use crate::sidebar::model::{Sections, sections};
 use crate::sidebar::{floating_sidebar, tab_strip};
@@ -66,6 +65,7 @@ mod field_load_tests;
 mod find_target;
 mod frame_lists;
 mod hot_reload;
+mod input_styles;
 mod key_follow;
 mod menu_focus;
 mod overlay_catcher;
@@ -76,6 +76,7 @@ mod popup_focus;
 mod probes;
 #[cfg(test)]
 mod quiet_bar_tests;
+mod reading_chat;
 mod screen_loss;
 mod side_panel_focus;
 mod store_draw;
@@ -156,6 +157,7 @@ pub struct BrowserWindowView {
     pub(crate) thumbnail_visible: std::cell::Cell<bool>,
     pub(crate) switcher_modifiers: ardia_state::shortcuts::Modifiers,
     pub(crate) panel: CommandPanel,
+    reading_chat: Option<reading_chat::Chat>,
     pub(crate) find_input: Entity<TextInput>,
     pub(crate) replace_input: Entity<TextInput>,
     pub(crate) rename_input: Entity<TextInput>,
@@ -584,6 +586,7 @@ impl BrowserWindowView {
             thumbnail_visible: std::cell::Cell::new(false),
             switcher_modifiers: ardia_state::shortcuts::Modifiers::NONE,
             panel,
+            reading_chat: None,
             find_input,
             replace_input,
             rename_input,
@@ -788,48 +791,6 @@ impl BrowserWindowView {
         self.sync_key_appearance(window, cx);
         self.backdrop.retarget(self.backdrop_spec(window, cx));
         cx.notify();
-    }
-
-    fn sync_input_styles(&mut self, cx: &mut Context<Self>) {
-        if self.panel.is_open() {
-            let style = crate::omnibox::view::field_style(&self.look, self.panel.variant);
-            self.panel
-                .input
-                .update(cx, |input, cx| input.set_style(style, cx));
-        }
-        let find_style = self.find_style();
-        self.find_input
-            .update(cx, |input, cx| input.set_style(find_style, cx));
-        self.replace_input
-            .update(cx, |input, cx| input.set_style(find_style, cx));
-        if let Some(target) = &self.ui.rename {
-            let style = self.rename_style(target);
-            self.rename_input
-                .update(cx, |input, cx| input.set_style(style, cx));
-        }
-    }
-
-    fn find_style(&self) -> InputStyle {
-        InputStyle::command(
-            &self.look,
-            FieldSurface::PopoverField,
-            crate::content::find_bar::find_font(),
-        )
-    }
-
-    fn rename_style(&self, target: &RenameTarget) -> InputStyle {
-        let on_window_surface = matches!(target, RenameTarget::Tab(tab)
-            if self.state.effective_layout(self.window_id.as_str()) == EffectiveLayout::TopStrip
-                && self.state.active_tab(self.window_id.as_str()).is_some_and(|active| &active.id == tab));
-        let look = if on_window_surface {
-            &self.look
-        } else {
-            self.look.ink()
-        };
-        let size = look.points(crate::primitives::tokens::type_size::body());
-        let mut style = InputStyle::command(look, FieldSurface::Field, size);
-        style.text = look.p.text;
-        style
     }
 
     pub(crate) fn dispatch(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
@@ -1171,6 +1132,7 @@ impl BrowserWindowView {
             let from = order.iter().position(|p| *p == self.shown_profile);
             let to = order.iter().position(|p| *p == browser.profile_id);
             self.shown_profile = browser.profile_id.clone();
+            self.reading_chat = None;
             crate::press_telemetry::profile_switched(&browser, self.state.profiles.len(), window);
             crate::sidebar::drag::note_profile_shown(self.window_id.as_str(), &browser.profile_id);
             let animate = !self.reduce_motion(cx);
@@ -3757,6 +3719,10 @@ impl BrowserWindowView {
         ]
         .iter()
         .any(|handle| handle.is_focused(window))
+            || self
+                .reading_chat
+                .as_ref()
+                .is_some_and(|chat| chat.is_focused(window, cx))
     }
 
     fn shown_peek_focus(&self) -> Option<(TabId, Option<TabId>)> {
@@ -3785,7 +3751,11 @@ impl BrowserWindowView {
                     && !self.panel.is_hero())
                     || self.find_input.focus_handle(cx).is_focused(window)
                     || self.replace_input.focus_handle(cx).is_focused(window)
-                    || self.rename_input.focus_handle(cx).is_focused(window);
+                    || self.rename_input.focus_handle(cx).is_focused(window)
+                    || self
+                        .reading_chat
+                        .as_ref()
+                        .is_some_and(|chat| chat.is_focused(window, cx));
                 if !non_hero_field && (!self.panel.is_open() || self.panel.is_hero()) {
                     self.refocus_page(window, cx);
                 }
@@ -3980,6 +3950,16 @@ impl BrowserWindowView {
             && crate::media::share::picker_key(&self.host, &tab, "escape")
         {
             window.refresh();
+            return;
+        }
+        if self.reading_chat.as_ref().is_some_and(|chat| chat.open)
+            && self.full_screen_page().is_none()
+            && !self.menu_or_prompt_holds_keys(cx)
+            && self.chrome_free_for_page(window, cx)
+            && self.find_tab.is_none()
+            && !self.panel.is_open()
+        {
+            self.toggle_reading_chat(window, cx);
             return;
         }
         self.dismiss_by_key(window, cx);
@@ -5477,13 +5457,20 @@ impl BrowserWindowView {
             state.active_tab(self.window_id.as_str()).map(|tab| &tab.id),
             now,
         );
-        let side_panel = panel_motion.panel.clone().filter(|_| !page_full);
-        let extension_room = side_panel.as_ref().map_or(0.0, |_| {
-            crate::popovers::side_panel::room(
-                state.settings.extension_side_panel_width,
-                layout.frame.split_gap,
-            ) * panel_motion.appear
-        });
+        let chat_space = self.chat_space(&layout, page_full || !stock_shown, &panel_motion);
+        let side_panel = panel_motion
+            .panel
+            .clone()
+            .filter(|_| !page_full && chat_space.is_none());
+        let panel_room = side_panel.as_ref().map_or_else(
+            || chat_space.map_or(0.0, |space| space.room),
+            |_| {
+                crate::popovers::side_panel::room(
+                    state.settings.extension_side_panel_width,
+                    layout.frame.split_gap,
+                ) * panel_motion.appear
+            },
+        );
         let mut dock_plans = if page_full {
             Vec::new()
         } else {
@@ -5494,10 +5481,10 @@ impl BrowserWindowView {
                 &mut dock_plans,
                 &browser.docks,
                 &mut layout,
-                extension_room,
+                panel_room,
             );
         } else {
-            layout.reserve_side_panel_room(extension_room);
+            layout.reserve_side_panel_room(panel_room);
         }
         let active_id = state
             .active_tab(self.window_id.as_str())
@@ -6449,6 +6436,13 @@ impl BrowserWindowView {
                         &list,
                     ))
                     .with_priority(3),
+                )
+            })
+            .when_some(chat_space, |this, space| {
+                this.children(
+                    self.reading_chat
+                        .as_ref()
+                        .map(|chat| chat.render(&chrome, panel_card, space, cx)),
                 )
             })
             .when_some(side_panel, |this, panel| {

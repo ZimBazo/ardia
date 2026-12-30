@@ -1536,6 +1536,7 @@ impl BrowserWindowView {
                         .send(HostCommand::Page(tab, PageCommand::OpenInApp));
                 }
             }
+            Command::ToggleReadingChat => self.toggle_reading_chat(window, cx),
             Command::ToggleReader => {
                 if let Some(tab) = tab {
                     self.host.send(HostCommand::ToggleReader(tab));

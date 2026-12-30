@@ -119,6 +119,7 @@ pub fn home_on(platform: ardia_state::platform::Platform, command: Command) -> C
         | ToggleMute
         | TogglePageEngine
         | ToggleReader
+        | ToggleReadingChat
         | ToggleAdaptiveDarkMode
         | ToggleAdaptiveDarkModeForSite
         | Downloads

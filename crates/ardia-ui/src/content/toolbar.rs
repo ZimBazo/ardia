@@ -763,6 +763,15 @@ fn address(
         plan.reserve_field(row, badges.field_min(row), requested.count() + extra);
     }
     let width = plan.field_width;
+    let mut chat = c.window.kind == ardia_state::windows::WindowKind::Main
+        && !c.window.profile_id.is_incognito()
+        && !tab.is_incognito()
+        && (!in_split || c.is_active(&tab.id))
+        && width
+            >= badges.field_min(row)
+                + row.field_button
+                    * (shown.count() + usize::from(show_capture) + 3 * usize::from(tools) + 1)
+                        as f32;
     if in_split || pinned {
         let mut room = width - badges.field_min(row);
         let mut reserve = |visible: bool, count: usize| {
@@ -791,6 +800,7 @@ fn address(
         shown.reader |= reserve(hover_reader && hovered && inputs.reader_available, 1);
         shown.split = reserve(shown.split, 1);
         shown.page = reserve(shown.page, 1);
+        chat = reserve(chat, 1);
         overflow.buttons = Some(requested.hidden_by(shown, site_overflow));
         overflow.tools = developer && !tools;
     }
@@ -921,6 +931,18 @@ fn address(
                 .items_center()
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+                .when(chat, |this| {
+                    this.child(bar.field(
+                        "url-reading-chat",
+                        Icon::BubbleLeft,
+                        crate::content::find_bar::with_shortcut(
+                            "Чат",
+                            crate::keybindings::hint(c.state, "toggleReadingChat"),
+                        ),
+                        false,
+                        vec![Msg::command("toggleReadingChat")],
+                    ))
+                })
                 .when(shown.page, |this| this.child(page_button(bar, tab)))
                 .when(shown.split, |this| {
                     this.child(bar.field(

@@ -1,3 +1,11 @@
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+pub(super) enum LineMode {
+    #[default]
+    Single,
+    Multiline,
+    SubmitOnEnter,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SubmitKind {
     Plain,

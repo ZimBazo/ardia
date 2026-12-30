@@ -81,6 +81,7 @@ string_enum!(Command {
     ToggleMute = "toggleMute",
     TogglePageEngine = "togglePageEngine",
     ToggleReader = "toggleReader",
+    ToggleReadingChat = "toggleReadingChat",
     ToggleAdaptiveDarkMode = "toggleAdaptiveDarkMode",
     ToggleAdaptiveDarkModeForSite = "toggleAdaptiveDarkModeForSite",
     Downloads = "downloads",
@@ -274,8 +275,7 @@ impl CommandSpec {
     const fn page(self) -> Self {
         CommandSpec {
             scope: Scope::Page,
-            little_ardia: InLittleArdia::Page,
-            ..self
+            ..self.page_in_little()
         }
     }
 
@@ -294,11 +294,7 @@ impl CommandSpec {
     }
 
     const fn window_off(self) -> Self {
-        CommandSpec {
-            scope: Scope::Window,
-            little_ardia: InLittleArdia::Off,
-            ..self
-        }
+        self.window().off_in_little()
     }
 
     const fn internal(self) -> Self {
@@ -646,6 +642,10 @@ pub const COMMANDS: &[CommandSpec] = &[
         .symbol("doc.plaintext")
         .keys(&["⌥⌘R"])
         .page(),
+    spec(Command::ToggleReadingChat, "Чат")
+        .symbol("bubble.left")
+        .keys(&["⇧⌘Y"])
+        .window_off(),
     spec(Command::ToggleAdaptiveDarkMode, "Adaptive Dark Mode")
         .bar("Toggle Adaptive Dark Mode")
         .symbol("circle.lefthalf.filled")

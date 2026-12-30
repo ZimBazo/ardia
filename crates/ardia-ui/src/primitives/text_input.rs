@@ -25,6 +25,7 @@ use gpui::{
 };
 use unicode_segmentation::UnicodeSegmentation;
 
+use super::text_input_event::LineMode;
 pub use super::text_input_event::{Edit, InputEvent, SubmitKind};
 mod limits;
 mod selection_drag;
@@ -469,7 +470,7 @@ pub struct TextInput {
 #[derive(Default)]
 struct TextInputOptions {
     secure: bool,
-    multiline: bool,
+    lines: LineMode,
     verbatim_placeholder: bool,
     folds_pasted_lines: bool,
     passes_idle_history: bool,
@@ -1422,7 +1423,12 @@ impl TextInput {
     }
 
     pub fn multiline(mut self) -> Self {
-        self.options.multiline = true;
+        self.options.lines = LineMode::Multiline;
+        self
+    }
+
+    pub(crate) fn multiline_submit_on_enter(mut self) -> Self {
+        self.options.lines = LineMode::SubmitOnEnter;
         self
     }
 
@@ -1432,7 +1438,7 @@ impl TextInput {
     }
 
     fn wraps(&self) -> bool {
-        self.options.multiline && !self.options.secure
+        self.options.lines != LineMode::Single && !self.options.secure
     }
 
     fn normalized<'a>(&self, text: &'a str) -> Cow<'a, str> {
@@ -2398,7 +2404,10 @@ impl TextInput {
             held.push(kind);
             return;
         }
-        if kind != SubmitKind::Alternate && self.wraps() {
+        if self.wraps()
+            && (kind == SubmitKind::Shift
+                || (kind == SubmitKind::Plain && self.options.lines == LineMode::Multiline))
+        {
             self.insert_newline(cx);
             return;
         }

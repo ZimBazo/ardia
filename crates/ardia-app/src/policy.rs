@@ -699,6 +699,15 @@ impl AppCoordinator {
         }
         match command {
             "noop" => false,
+            "toggleReadingChat" => {
+                window
+                    .and_then(|id| state.window(id.as_str()))
+                    .is_some_and(|w| {
+                        w.kind == ardia_state::windows::WindowKind::Main
+                            && !w.profile_id.is_incognito()
+                    })
+                    && tab.is_none_or(|tab| !tab.is_incognito())
+            }
             "addFolderToSidebar" | "restoreArcFolders" => window
                 .and_then(|id| state.window(id.as_str()))
                 .is_some_and(|window| window.kind.shows_sidebar()),

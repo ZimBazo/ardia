@@ -2566,6 +2566,13 @@
       "iphone": "implemented",
       "android": "implemented"
     },
+    "toggleReadingChat": {
+      "macos": "implemented",
+      "windows": "implemented",
+      "linux": "implemented",
+      "iphone": "desktop-only:desktop-sidebar-and-toolbar-layout",
+      "android": "desktop-only:desktop-sidebar-and-toolbar-layout"
+    },
     "toggleSidebar": {
       "macos": "implemented",
       "windows": "implemented",
