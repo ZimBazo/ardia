@@ -216,6 +216,31 @@ mod tests {
     use gpui::TestAppContext;
 
     #[gpui::test]
+    fn reading_chat_replaces_the_whole_page_in_a_narrow_window(cx: &mut TestAppContext) {
+        let browser = Browser::open(cx);
+        activate(cx, browser.handle.into());
+        let resize = |cx: &mut TestAppContext, width| {
+            let visual = browser.visual(cx);
+            visual.simulate_resize(gpui::size(gpui::px(width), gpui::px(720.0)));
+            visual.run_until_parked();
+            browser.redraw(cx);
+        };
+        resize(cx, 760.0);
+        browser.drawn(cx, "toolbar");
+        browser.run(cx, "toggleReadingChat");
+        browser.drawn(cx, "reading-chat");
+        assert!(browser.bounds(cx, "toolbar").is_none());
+        resize(cx, 1400.0);
+        browser.drawn(cx, "reading-chat");
+        browser.drawn(cx, "toolbar");
+        resize(cx, 760.0);
+        assert!(browser.bounds(cx, "toolbar").is_none());
+        browser.keys(cx, "escape");
+        assert!(browser.bounds(cx, "reading-chat").is_none());
+        browser.drawn(cx, "toolbar");
+    }
+
+    #[gpui::test]
     fn reading_chat_keeps_a_draft_across_tabs_and_closing(cx: &mut TestAppContext) {
         let browser = Browser::open(cx);
         activate(cx, browser.handle.into());

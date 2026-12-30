@@ -5490,6 +5490,8 @@ impl BrowserWindowView {
             .active_tab(self.window_id.as_str())
             .map(|tab| tab.id.clone());
         let panel_card = layout.card;
+        // A zero-width page still paints its fixed-size toolbar buttons over the chat.
+        let page_shown = stock_shown && (chat_space.is_none() || panel_card.w > 0.0);
         let held_page = self.prepare_held_page(
             &mut layout,
             active_id.as_ref(),
@@ -5620,7 +5622,7 @@ impl BrowserWindowView {
             &layout,
             held_page,
             page_glide.overhang,
-            stock_shown,
+            page_shown,
             window,
             cx,
         );
@@ -5735,7 +5737,8 @@ impl BrowserWindowView {
             || matches!(popover, Some(Popover::Downloads));
         let sidebar_address_visible =
             layout.sidebar_shows_address() && (layout.sidebar.is_some() || layout.peek.is_some());
-        let toolbar_address_visible = !layout.sidebar_shows_address() && layout.toolbar > 0.0;
+        let toolbar_address_visible =
+            page_shown && !layout.sidebar_shows_address() && layout.toolbar > 0.0;
         let shown_tabs = self.shown_split_panes();
         let shown_toolbar_tab =
             |tab: &TabId| active.as_ref().is_some_and(|a| &a.id == tab) || shown_tabs.contains(tab);
@@ -5914,7 +5917,7 @@ impl BrowserWindowView {
         }
         let find_target = self.find_target().map(|tab| tab.id.clone());
         let find_plate = crate::window::caption_buttons::page_corner_plate(&layout);
-        let finds = self.find_bounds(page, stock_shown, find_target.as_ref(), find_plate);
+        let finds = self.find_bounds(page, page_shown, find_target.as_ref(), find_plate);
         let alert_front = window.is_window_active()
             || self.keeps_calendar_alert_with_pip()
             || super::preview_hooks::alert_active(cx);
@@ -6113,7 +6116,7 @@ impl BrowserWindowView {
             })
             .collect();
         let content_overlay = (!private
-            && stock_shown
+            && page_shown
             && !page_full
             && crate::chrome_slots::active(SlotId::ContentOverlay))
         .then(|| {
@@ -6151,10 +6154,11 @@ impl BrowserWindowView {
             .children(embedded)
             .children(strip_view)
             .when(stock_shown, |this| {
-                let under = this
-                    .children(docked_resize.map(&resize_handle))
-                    .children(card_under)
-                    .children(dock_elements);
+                let this = this.children(docked_resize.map(&resize_handle));
+                if !page_shown {
+                    return this.children(dock_elements);
+                }
+                let under = this.children(card_under).children(dock_elements);
                 let page_layer = crate::window::swipe_tracker::swipe_area(
                     Arc::clone(&self.host),
                     self.window_id.clone(),
@@ -6460,11 +6464,11 @@ impl BrowserWindowView {
             }))
             .children(
                 self.viewport_prompts(&chrome, active.as_ref(), &layout, |tab| {
-                    stock_shown && (natives.contains_key(tab) || active_id.as_ref() == Some(tab))
+                    page_shown && (natives.contains_key(tab) || active_id.as_ref() == Some(tab))
                 }),
             )
             .when_some(
-                self.prompt_target(&chrome, page, active.as_deref(), stock_shown)
+                self.prompt_target(&chrome, page, active.as_deref(), page_shown)
                     .and_then(|(tab, at)| {
                         crate::site::render::page_layer(
                             &chrome,
